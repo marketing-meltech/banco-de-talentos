@@ -127,6 +127,12 @@ label.rot,div.rot{display:grid;gap:6px;font-size:13px;font-weight:500;color:var(
 .origem.grande{font-size:14px;line-height:30px;padding:0 12px 0 10px;border-radius:15px;border-width:1.5px}
 .origem.grande svg{width:16px;height:16px}
 .avatar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-family:var(--titulo);font-weight:600;font-size:18px;color:var(--bg);background:var(--cor,var(--cyan));flex:none}
+img.avatar{object-fit:cover;background:var(--card-2)}
+.li-linha{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center}
+.foto-linha{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.colar-foto{flex:1;min-width:200px;border:1px dashed var(--linha);border-radius:var(--raio);padding:10px 12px;color:var(--g2);font-size:13px;outline:0;cursor:text}
+.colar-foto:focus{border-color:var(--cyan);color:var(--g1);box-shadow:0 0 0 4px var(--cyan-dim)}
+@media (max-width:900px){.li-linha{grid-template-columns:1fr}}
 .vazio{padding:36px 24px;color:var(--g2);text-align:center}
 
 /* ficha do candidato */
@@ -526,6 +532,15 @@ const apagar = (col, id) => { delete S[col][id]; S.db ? S.db.doc(col + '/' + id)
 const todos = () => [...SITE, ...Object.values(S.manuais).filter((m) => m.cid && !SITE.some((s) => s.cid === m.cid))].sort((a, b) => b.data.localeCompare(a.data));
 const porCid = (cid) => todos().find((c) => c.cid === cid);
 const crm = (c) => S.crm[c.cid] || { etapa: 'recebido' };
+// LinkedIn: o que a recrutadora salvou vale mais que o que veio na inscrição
+const liDe = (c) => crm(c).linkedin || c.link || linkedin(c.mensagem) || '';
+const avatarDe = (c, cor) => crm(c).foto ? el('img', { className: 'avatar', src: crm(c).foto, alt: 'Foto de ' + bonito(c.nome) })
+  : el('span', { className: 'avatar', style: '--cor:' + cor, text: iniciais(c.nome) });
+// foto quadrada de 192px em JPEG: cabe no navegador e no banco sem pesar
+const reduzirFoto = (blob) => new Promise((ok, erro) => { const u = URL.createObjectURL(blob), im = new Image();
+  im.onload = () => { const t = 192, s = Math.min(im.width, im.height), cv = document.createElement('canvas'); cv.width = cv.height = t;
+    cv.getContext('2d').drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, t, t); URL.revokeObjectURL(u); ok(cv.toDataURL('image/jpeg', 0.85)); };
+  im.onerror = () => { URL.revokeObjectURL(u); erro(); }; im.src = u; });
 const vagaIdDe = (c) => { const id = crm(c).vagaId ?? c.vagaId ?? ''; return S.vagas[id] ? id : ''; };
 const vagaDe = (c) => S.vagas[vagaIdDe(c)] || null;
 const vagasAbertas = () => Object.values(S.vagas).filter((v) => v.status !== 'fechada').sort((a, b) => (a.titulo || '').localeCompare(b.titulo || ''));
@@ -674,7 +689,7 @@ function desenhar(animar) {
   $('lista').replaceChildren(...L.map((c, i) => {
     const e = ETAPA[crm(c).etapa] || ETAPA.recebido, vg = vagaDe(c);
     return el('button', { className: 'item', type: 'button', style: '--i:' + i, 'aria-current': String(c.cid === estado.atual), onclick: () => abrir(c.cid) },
-      el('span', { className: 'avatar', style: '--cor:' + corArea(c.area), text: iniciais(c.nome) }),
+      avatarDe(c, corArea(c.area)),
       el('span', { className: 'quem' }, el('b', { text: bonito(c.nome) }), el('span', { text: [vg ? vg.titulo : c.area, c.cidade].filter(Boolean).join(', ') }),
         el('span', { className: 'etqs' }, origemSelo(c), el('span', { className: 'etq', style: '--cor:' + e.c, text: e.n }))),
       el('span', { className: 'lado' }, el('span', { text: quando(c.data) }), S.favs.has(c.cid) ? el('span', { className: 'estrela', 'aria-label': 'Favorito', text: '★' }) : null));
@@ -716,7 +731,7 @@ function abrir(cid) {
 function previa(animar) {
   const p = $('previa'), L = filtrar(), i = L.findIndex((c) => c.cid === estado.atual), c = L[i];
   if (!c) { p.replaceChildren(el('div', { className: 'vazio', text: estado.vista === 'favoritos' ? 'Seus favoritos aparecem aqui.' : 'Escolha um candidato na lista para ver a ficha.' })); return; }
-  const g = crm(c), fav = S.favs.has(c.cid), li = c.link || linkedin(c.mensagem), cor = corArea(c.area), vg = vagaDe(c);
+  const g = crm(c), fav = S.favs.has(c.cid), li = liDe(c), cor = corArea(c.area), vg = vagaDe(c);
   const nome = bonito(c.nome), primeiro = primeiroNome(c), et = ETAPA[g.etapa] || ETAPA.recebido;
   const zap = zapLink(c.telefone, 'Olá, ' + primeiro + '! Aqui é ' + perfil().nome.split(' ')[0] + ', do recrutamento da Meltech. Recebemos sua inscrição e gostaríamos de conversar com você.');
 
@@ -754,6 +769,37 @@ function previa(animar) {
   const contato = (ic, rot, val, msg, largo) => el('div', { className: 'contato' + (largo ? ' largo' : '') }, svg(ic), el('div', {}, el('small', { text: rot }), el('span', { text: val, title: val })),
     msg ? el('button', { type: 'button', onclick: () => copiar(val, msg), text: 'Copiar' }) : null);
 
+  // LinkedIn e foto: o perfil público não deixa a página buscar sozinha, então a recrutadora busca, cola o link e cola a foto
+  const liCx = el('input', { className: 'cx', placeholder: 'https://www.linkedin.com/in/...', 'aria-label': 'Link do LinkedIn' }); liCx.value = li;
+  const liSalvar = () => { let v = liCx.value.trim(); if (v && !/^https?:\/\//i.test(v)) v = 'https://' + v;
+    if (v && !/^https:\/\/([a-z]+\.)?linkedin\.com\//i.test(v)) { liCx.focus(); return aviso('Cole um link do LinkedIn (linkedin.com/in/...).'); }
+    if (v === li) return; salvarCRM(c, { linkedin: v }); registrar(c, 'nota', v ? 'LinkedIn salvo: ' + v : 'LinkedIn removido'); aviso(v ? 'LinkedIn salvo' : 'LinkedIn removido'); previa(); };
+  liCx.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); liSalvar(); } };
+  const busca = [bonito(c.nome), c.cidade].filter(Boolean).join(' ');
+  const guardarFoto = (foto) => { salvarCRM(c, { foto }); aviso(foto ? 'Foto atualizada' : 'Foto removida'); desenhar(); };
+  const fotoArquivo = (f) => f && /^image\//.test(f.type) ? reduzirFoto(f).then(guardarFoto, () => aviso('Não consegui ler essa imagem.')) : aviso('Isso não é uma imagem.');
+  const fotoInput = el('input', { type: 'file', accept: 'image/*', hidden: true, onchange: () => { fotoArquivo(fotoInput.files[0]); fotoInput.value = ''; } });
+  const colar = el('div', { className: 'colar-foto', tabindex: '0', role: 'textbox', 'aria-label': 'Colar foto do candidato',
+    text: 'Clique aqui e cole a foto (Ctrl+V). No LinkedIn: botão direito na foto, "Copiar imagem".',
+    onpaste: (e) => { e.preventDefault(); const it = [...(e.clipboardData?.items || [])].find((x) => x.type.startsWith('image/'));
+      if (it) return fotoArquivo(it.getAsFile()); const t = (e.clipboardData?.getData('text') || '').trim();
+      // endereço da imagem: o LinkedIn expira esses links depois de alguns meses; colar a imagem é melhor
+      if (/^https:\/\/\S+$/i.test(t)) return guardarFoto(t); aviso('Copie a imagem (não o texto) e cole de novo.'); },
+    onkeydown: (e) => { if (!(e.ctrlKey || e.metaKey) && e.key.length === 1) e.preventDefault(); } });
+  const blocoLinkedin = el('div', { className: 'bloco' }, el('h3', {}, 'LinkedIn e foto', el('small', { text: li ? (crm(c).linkedin ? 'Salvo pelo recrutamento' : 'Veio na inscrição') : 'Ainda sem LinkedIn' })),
+    el('div', { className: 'contatos' },
+      li ? el('div', { className: 'contato largo' }, svg('in'), el('div', {}, el('small', { text: 'LinkedIn' }), el('span', { text: li, title: li })),
+        el('a', { className: 'btn btn-linha btn-mini', href: li, target: '_blank', rel: 'noopener', text: 'Abrir' }), el('button', { type: 'button', onclick: () => copiar(li, 'Link copiado'), text: 'Copiar' })) : null),
+    el('div', { className: 'li-linha', style: 'margin-top:12px' }, liCx,
+      el('button', { className: 'btn btn-cyan', type: 'button', text: 'Salvar link', onclick: liSalvar }),
+      el('a', { className: 'btn btn-linha', href: 'https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(bonito(c.nome)), target: '_blank', rel: 'noopener' }, svg('in'), 'Buscar no LinkedIn')),
+    el('p', { className: 'dica', style: 'margin-top:6px' }, 'Não achou? ',
+      el('a', { href: 'https://www.google.com/search?q=' + encodeURIComponent('site:linkedin.com/in "' + bonito(c.nome) + '" ' + (c.cidade || '')), target: '_blank', rel: 'noopener', style: 'color:var(--cyan)', text: 'Buscar "' + busca + '" no Google' }),
+      '. Abra o perfil certo, copie o endereço e cole acima.'),
+    el('div', { className: 'foto-linha', style: 'margin-top:14px' }, avatarDe(c, cor), colar,
+      el('button', { className: 'btn btn-linha btn-mini', type: 'button', text: 'Escolher arquivo', onclick: () => fotoInput.click() }),
+      crm(c).foto ? el('button', { className: 'btn btn-perigo btn-mini', type: 'button', text: 'Tirar foto', onclick: () => guardarFoto('') }) : null, fotoInput));
+
   // vaga do candidato: sem vaga = banco de talentos
   const selVaga = el('select', { className: 'cx', 'aria-label': 'Vaga' }, el('option', { value: '', text: 'Banco de talentos (sem vaga)' }),
     Object.values(S.vagas).sort((a, b) => (a.titulo || '').localeCompare(b.titulo || '')).map((x) => el('option', { value: x.id, text: x.titulo + (x.status === 'fechada' ? ' (fechada)' : ''), selected: vagaIdDe(c) === x.id })));
@@ -762,7 +808,7 @@ function previa(animar) {
   const inner = el('div', { className: 'previa-in' + (animar ? ' trocar' : '') },
     el('button', { className: 'btn btn-linha voltar', type: 'button', onclick: () => $('previa').classList.remove('aberta') }, svg('esq'), 'Voltar para a lista'),
     el('div', { className: 'ficha' },
-      el('span', { className: 'avatar', style: '--cor:' + cor, text: iniciais(c.nome) }),
+      avatarDe(c, cor),
       el('div', {}, el('h2', { text: nome }),
         el('div', { className: 'linha-vaga' }, origemSelo(c, true), el('span', { className: 'tag-vaga', style: '--cor:' + (vg ? '#a78bfa' : '#94a3b8'), text: vg ? 'Vaga: ' + vg.titulo : 'Banco de talentos' }),
           el('span', { className: 'tag-vaga', style: '--cor:' + cor, text: c.area }),
@@ -780,6 +826,7 @@ function previa(animar) {
       el('div', { className: 'contatos' }, contato('mail', 'E-mail', c.email, 'E-mail copiado', true),
         c.telefone ? contato('fone', 'Telefone', c.telefone, 'Telefone copiado') : null, c.cidade ? contato('local', 'Cidade', c.cidade) : null),
       el('label', { className: 'rot', style: 'margin-top:14px' }, 'Vaga deste candidato', selVaga)),
+    blocoLinkedin,
     blocoFicha(c),
     el('div', { className: 'bloco' }, el('h3', {}, 'Linha do tempo', el('small', { text: evs.length + (evs.length === 1 ? ' registro' : ' registros') })),
       el('div', { className: 'registrar' }, rTipo, rQuando, rTexto, rBotao), tempo),
